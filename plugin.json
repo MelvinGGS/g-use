@@ -2,7 +2,7 @@
   "name": "g-use",
   "displayName": "g-use (Desktop Control)",
   "version": "2.2.0",
-  "description": "Linux-first, cross-platform Computer Use engine for Google Antigravity: ambient gradient co-driving HUD with radial cursor aura, kernel ESC kill-switch, RAM-disk parallel capture, subtle 100-unit Low-Effort grid, dynamic multi-monitor & window zoom, 64-bit deduplication, and Linux AT-SPI 2 background actions.",
+  "description": "Linux-first desktop automation for Google Antigravity — native Wayland & X11 (+ Windows/macOS) with an ambient co-driving HUD and zero external API keys.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Run desktop_doctor to verify g-use diagnostics, HUD, and connected monitors",
