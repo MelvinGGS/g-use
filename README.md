@@ -1,53 +1,139 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="g-use logo" width="96" />
+  <img src="assets/logo.svg" alt="g-use logo" width="88" />
 </p>
 
 <h1 align="center">g-use</h1>
 
 <p align="center">
   <strong>Linux-first, cross-platform Computer Use engine for Google Antigravity</strong><br/>
-  Native Wayland &amp; X11 (plus Windows &amp; macOS) · Glowing Co-Driving HUD · Kernel ESC Kill-Switch · Low-Effort Model Optimized · Zero External API Keys
+  Native Wayland &amp; X11 (plus Windows &amp; macOS) · Ambient Gradient Co-Driving HUD · Kernel ESC Kill-Switch · Low-Effort Model Optimized · Zero External API Keys
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Antigravity-Native%20Plugin%20%26%20MCP-38BDF8" alt="Antigravity Plugin" />
   <img src="https://img.shields.io/badge/Linux-Wayland%20%7C%20X11-10B981" alt="Linux Wayland & X11" />
-  <img src="https://img.shields.io/badge/Also%20Supports-Windows%20%7C%20macOS-6366F1" alt="Windows & macOS" />
+  <img src="https://img.shields.io/badge/Cross--Platform-Windows%20%7C%20macOS-6366F1" alt="Windows & macOS" />
   <img src="https://img.shields.io/badge/Python-3.10%2B%20(uv%20PEP%20723)-3B82F6" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/License-MIT-F59E0B" alt="MIT License" />
+</p>
+
+<p align="center">
+  <img src="docs/images/demo.gif" alt="g-use automating a real Expense & Invoice Spreadsheet on KDE Plasma Wayland" width="92%" />
+  <br/>
+  <sub><em>Live capture on Debian 13 · KDE Plasma 6 Wayland (1.15× fractional scaling): <code>g-use</code> entering 3 recurring invoices into a desktop ledger, exporting CSV, pausing on user input, and completing cleanly.</em></sub>
 </p>
 
 ---
 
 ## Why `g-use`?
 
-Most open-source Computer Use servers are built for macOS, Windows, or legacy X11 — and silently break on **native Linux Wayland** (KDE Plasma 6, GNOME, wlroots), squash dual-monitor setups into distorted 16:9 screenshots, overwrite your clipboard, or fight you for mouse control when you try to intervene.
+Most Computer Use tools target macOS, Windows, or legacy X11 — and fail silently on **native Linux Wayland** (KDE Plasma 6, GNOME, wlroots), squash multi-monitor setups into distorted screenshots, wipe your clipboard, or fight you for pointer control.
 
-**`g-use`** is a self-contained **Google Antigravity plugin** (pure stdlib JSON-RPC 2.0 MCP server + skill + rules) built **Linux-first** for native Wayland and X11, while staying portable across **Windows** and **macOS**:
+**`g-use`** is a self-contained **Google Antigravity plugin** (pure stdlib JSON-RPC 2.0 MCP server + skill + rules) engineered **Linux-first** for native Wayland & X11 while running cleanly across **Windows** and **macOS**:
 
-- **No external API keys required** — uses the multimodal model already running inside your Antigravity session.
-- **Native Wayland input at kernel level** (`/dev/uinput` absolute USB-tablet + virtual keyboard) — works across *every* Wayland and XWayland app without `ydotoold` or X11 fallbacks.
-- **Built for speed & Low-Effort / Flash models** — RAM-disk parallel capture, subtle `100`-unit coordinate grid, compound 1-call `click + type`, 15-step atomic batches, native MCP JPEG blocks, and 64-bit frame deduplication.
-- **Human Co-Driving HUD** — a live click-through glowing monitor border that pauses automatically the moment you touch your physical mouse/keyboard and yields permanently on `ESC`.
+- **Zero External API Keys** — uses the multimodal model already running inside your Antigravity session.
+- **Native Wayland Kernel Input** — creates an absolute USB-tablet & virtual keyboard directly via `/dev/uinput` (`evdev`), working across *every* Wayland and XWayland window with no `ydotoold` daemon.
+- **Built for Speed & Low-Effort Models** — RAM-disk parallel capture (`/dev/shm`), subtle `100`-unit coordinate grid, 1-call compound `click + type`, 15-step atomic batches, native MCP JPEG blocks, and 64-bit perceptual frame deduplication.
+- **Ambient Co-Driving HUD** — a click-through, inward-fading edge glow + outward-fading radial cursor halo that yields immediately when you touch your physical mouse/keyboard.
 
 ---
 
-## Live Glowing Co-Driving HUD
+## Live Ambient Co-Driving HUD
 
-On Linux (and Windows/macOS with `PyQt6`), `g-use` renders a transparent, **100% click-through**, focus-free glowing border anchored strictly to the **single monitor** being automated:
+`g-use` renders a transparent, **100% click-through**, focus-free ambient overlay anchored strictly to the **single monitor** being controlled — combining a crisp luminous outer hairline that fades smoothly inward with a silky radial glow and click ripples around the live pointer:
 
-| State | Border Color | Trigger | Behavior |
+<p align="center">
+  <img src="docs/images/hud-states.jpg" alt="g-use 4 ambient HUD states: Blue Active, Amber Paused, Red Aborted, Green Done" width="96%" />
+</p>
+
+| State | Ambient Glow | Trigger | Behavior |
 | :--- | :--- | :--- | :--- |
-| **Active** | **Blue** | Agent executing visual actions | Shows current target app & shortcuts (`Move mouse: pause · ESC: stop`) on the active monitor only. |
-| **Paused** | **Amber** | You move your **physical** mouse/touchpad or press a key | Kernel `evdev` watcher detects physical input (ignoring virtual agent input), yields control immediately, and shows a live **15s inactivity countdown** (resets on every input). When idle reaches `0`, returns a **mandatory fresh screenshot** (`resumed_after_user_pause`) so the agent never clicks blindly. |
-| **Aborted** | **Red** | Press **`ESC`** or move cursor to top-left **`(0, 0)`** | **Permanent emergency stop** (never auto-resumes), releases any held mouse button mid-drag, and sends a desktop notification. |
-| **Done** | **Green** | Agent calls `desktop_hud(action="done")` | Brief 1.4s completion flash, then cleanly hides and releases your screen. |
+| **Active** | **Blue** | Agent driving visual actions | Soft inward edge aura + radial blue cursor halo + click ripples on the active monitor only. |
+| **Paused** | **Amber** | Physical mouse/touchpad or key input | Kernel `evdev` detects physical input (ignoring virtual agent events), pauses instantly, and shows a live **15s inactivity countdown** (resets on every input). When idle hits `0`, returns a **mandatory fresh screenshot** (`resumed_after_user_pause`) so the agent re-reads what you changed. |
+| **Aborted** | **Red** | **`ESC`** key or top-left **`(0, 0)`** | **Permanent emergency stop** (never auto-resumes), releases held buttons mid-drag, and sends a desktop notification. |
+| **Done** | **Green** | `desktop_hud(action="done")` | Brief 1.4s completion aura, then cleanly hides and releases your screen. |
 
 ---
 
-## Platform Support Matrix (Honest Overview)
+## Window-Scoped Precision & Low-Effort Coordinate Grid
 
-`g-use` is **battle-tested first on Linux Wayland (KDE Plasma 6)** and designed with clean native fallbacks for other environments:
+Instead of squashing dual monitors into a blurry full-desktop image, `g-use` supports `scope="monitor"`, `scope="window"`, and `region=[x1,y1,x2,y2]` zoom — always preserving exact aspect ratio and overlaying subtle translucent `100`-unit gridlines so **Low-Effort / Flash models** read exact `(x, y)` coordinates on the first try:
+
+<p align="center">
+  <img src="docs/images/window-grid-demo.png" alt="Window-scoped capture with subtle 100-unit Low-Effort grid and cursor crosshair" width="84%" />
+</p>
+
+---
+
+## How It Works & Why It Works This Way
+
+### 3-Tier Execution Pipeline
+
+```mermaid
+flowchart LR
+    Agent["Antigravity Agent<br/>(Gemini / Low-Effort or High)"] -->|JSON-RPC 2.0 MCP stdio| Server["g-use MCP Server<br/>(Python 3.10+ / uv PEP 723)"]
+
+    Server --> T1["Tier 1: Semantic AT-SPI 2<br/>(desktop_inspect / act_element)<br/>0 vision tokens · No cursor hijack"]
+    Server --> T2["Tier 2: Window / Region Zoom<br/>(scope='window' | region)<br/>40-70% fewer pixels · Exact aspect ratio"]
+    Server --> T3["Tier 3: Single Monitor<br/>(scope='monitor')<br/>Hot-plug multi-monitor · 100-unit grid"]
+
+    T2 & T3 --> Parallel["Parallel Capture Engine<br/>spectacle → /dev/shm .ppm<br/>+ KWin DBus state (ThreadPool)"]
+    Parallel --> Enc["BILINEAR + JPEG Q75<br/>+ 64-bit dHash Dedup<br/>→ Native MCP image block"]
+
+    Server --> Input["Kernel /dev/uinput Driver<br/>(Absolute USB-Tablet 0..32767<br/>+ Virtual Keyboard + Direct DBus Klipper)"]
+    Server <--> CoDrive["Co-Driving Safety Layer<br/>Physical /dev/input Watcher<br/>+ PyQt6 Ambient HUD"]
+```
+
+**Why this architecture outperforms X11 / screenshot-only wrappers on Linux:**
+1. **Kernel `/dev/uinput` instead of `xdotool` / `XTest` / `ydotoold`:** Wayland compositors isolate apps from X11 synthetic events. Injecting an absolute USB-tablet device directly at kernel level works universally across native Wayland apps, XWayland apps, and mixed-DPI displays with zero background daemon.
+2. **Parallel RAM-disk capture (`/dev/shm/*.ppm` + `KWin DBus`):** Writing an uncompressed `.ppm` directly to RAM avoids SSD writes and PNG compression CPU overhead (~170 ms faster per capture), while querying window geometry and cursor position in parallel hides DBus latency completely.
+3. **Kernel-level separation of human vs. agent input:** Because physical mice/keyboards and virtual `uinput` devices live on distinct `/dev/input/event*` nodes, `g-use` distinguishes your hand from the AI with **zero false positives**.
+4. **Why Low-Effort / Flash models stay accurate:** The subtle `100`-unit coordinate grid eliminates coordinate guesswork, compound `desktop_type(x, y, text)` cuts click+type turns in half, and `desktop_batch` chains up to 15 actions in a single LLM turn.
+
+### Human Co-Driving State Machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Active_Blue : Visual action / desktop_hud(start)
+
+    Active_Blue --> Paused_Amber : Physical mouse or key detected (evdev)
+    Paused_Amber --> Paused_Amber : Any human input resets 15s timer
+    Paused_Amber --> Active_Blue : 15s idle elapsed → Mandatory fresh screenshot
+    Paused_Amber --> Idle : >60s continuous use → user_took_over
+
+    Active_Blue --> Aborted_Red : ESC pressed or (0,0) failsafe
+    Paused_Amber --> Aborted_Red : ESC pressed during countdown
+    Aborted_Red --> Idle : Permanent stop (never auto-resumes)
+
+    Active_Blue --> Done_Green : desktop_hud(done)
+    Done_Green --> Idle : 1.4s fade-out
+```
+
+---
+
+## Real-World Everyday Use Cases
+
+`g-use` shines on repetitive, multi-field, or GUI-only workflows where CLIs and APIs don't exist:
+
+- **Spreadsheets & Accounting / ERP Reconciliation:** Transfer line items from PDFs, invoices, or CSVs into desktop spreadsheets, ERP clients, or legacy finance software — validating totals visually and exporting reports.
+  ```text
+  /g-use Open our expense sheet app, enter every pending invoice from q4_invoices.csv into the form, verify the monthly total matches, and click Export CSV
+  ```
+- **Repetitive CRM, Ticket & Web-Portal Forms:** Fill multi-page forms, upload attachments, update ticket statuses, or reconcile records across internal portals without writing brittle browser scrapers.
+  ```text
+  /g-use Focus the CRM window, update the 8 client onboarding rows from onboarding.json using desktop_batch, and stop before submitting any external emails
+  ```
+- **Cross-App Desktop Workflows:** Read figures from a local desktop dashboard or PDF viewer, organize them in a local note/spreadsheet app, and save the result on your secondary monitor while keeping your main screen organized.
+  ```text
+  /g-use Switch to HDMI-A-1, open LibreOffice Calc and the Q4 summary PDF side by side, copy the regional breakdown into the sheet, and save
+  ```
+- **Desktop & Electron UI QA Testing:** Reproduce GUI regressions, verify button states and layout scaling across resolutions, and capture before/after visual evidence automatically.
+- **Zero-Mouse Background Actions (Linux AT-SPI 2):** Inspect accessible GTK/Qt controls with `desktop_inspect` (0 vision tokens) and trigger buttons or text values via `desktop_act_element` without moving your physical cursor.
+
+---
+
+## Platform Support
 
 | Capability | Linux Wayland (KDE Plasma 6) | Linux Wayland (GNOME / wlroots) | Linux X11 | Windows | macOS |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -56,24 +142,23 @@ On Linux (and Windows/macOS with `PyQt6`), `g-use` renders a transparent, **100%
 | **Window Management** | Native KWin DBus Scripting | Launch / shortcut fallback | `wmctrl` / `xdotool` | Native `ctypes` (`user32.dll`) | Native `osascript` |
 | **Multi-Monitor + DPI** | Dynamic `kscreen-doctor -o` (mixed DPI, vertical, negative offsets) | `xrandr` / `mss` | `xrandr` / `mss` | `mss` | `mss` |
 | **Semantic Background Control** | Native **AT-SPI 2** (`gi.Atspi`) | Native **AT-SPI 2** (`gi.Atspi`) | Native **AT-SPI 2** | Visual fallback | Visual fallback |
-| **Glowing HUD + Human Co-Driving** | Native Wayland `PyQt6` + kernel `evdev` watcher | `PyQt6` + `evdev` watcher | `PyQt6` + `evdev` | `PyQt6` + `GetAsyncKeyState(ESC)` | `PyQt6` |
+| **Ambient HUD & Co-Driving** | Native Wayland `PyQt6` + kernel `evdev` | `PyQt6` + `evdev` | `PyQt6` + `evdev` | `PyQt6` + `GetAsyncKeyState(ESC)` | `PyQt6` |
 
 ---
 
-## Performance & Token-Efficiency Engine
+## Performance & Token-Efficiency Benchmarks
 
-Benchmarked on Debian 13 (KDE Plasma 6.3.6 Wayland, fractional scaling `1.15x`):
+Measured on Debian 13 (KDE Plasma 6.3.6 Wayland, `1.15×` fractional scaling):
 
-| Optimization | Mechanism | Real Impact |
+| Optimization | Mechanism | Measured Result |
 | :--- | :--- | :--- |
-| **RAM-Disk Parallel Capture** | `spectacle` writes uncompressed `.ppm` to `/dev/shm` in parallel with `KWin DBus` state (`ThreadPoolExecutor`) | **~330 ms** full MCP screenshot round-trip, zero SSD writes |
-| **Fast Resize & Encoding** | `PIL BILINEAR` + `1024px` JPEG (Q75, `optimize=False`), aspect ratio always preserved | **~16 ms** encode (~28–95 KB per image) |
-| **Native MCP `image` Blocks** | Returns images inline in MCP tool responses (no extra `view_file` turn) | **2× fewer LLM round-trips** |
-| **64-bit Frame Deduplication** | Perceptual `dHash` skips re-sending identical frames (`{"ok":true,"unchanged":true}`) | **~100% vision token savings** on unchanged frames |
-| **Single-Monitor, Window & Region Scopes** | `scope="monitor" \| "window" \| "region"` never squashes dual monitors | **40–70% fewer pixels** in window mode |
-| **Subtle `100`-Unit Coordinate Grid** | Translucent `100..900` gridlines + yellow `0..1000` rulers + red cursor crosshair | Enables **Low-Effort / Flash models** to hit buttons on the first try |
-| **Compound `desktop_type(x, y, text)`** | Click field → clear → direct D-Bus Klipper paste (~1.5 ms) → Enter → restore previous clipboard | Cuts click+type from **2 LLM turns to 1** |
-| **Atomic `desktop_batch`** | Pre-flight validated batch of up to **15 actions** with one final screenshot | **3×–10× fewer turns** on repetitive UI flows |
+| **RAM-Disk Parallel Capture** | `spectacle` `.ppm` in `/dev/shm` in parallel with `KWin DBus` state | **~332 ms** full MCP screenshot round-trip, zero SSD writes |
+| **Fast Resize & JPEG Encode** | `PIL BILINEAR` + `1024px` JPEG Q75 (`optimize=False`), preserved aspect ratio | **~16 ms** encode (~28–95 KB per image) |
+| **Direct D-Bus Clipboard** | `org.kde.klipper` over Python `dbus` (preserves user's previous clipboard) | **1.5 ms** clipboard round-trip |
+| **Native MCP `image` Blocks** | Inline images in tool replies (no extra `view_file` turn) | **2× fewer LLM round-trips** |
+| **64-bit Frame Deduplication** | Perceptual `dHash` returns `{"ok":true,"unchanged":true}` on static frames | **~100% vision token savings** on unchanged frames |
+| **Compound `desktop_type(x, y, text)`** | Click field → clear → paste → submit → restore clipboard in **1 tool call** | **50% fewer turns** on form entry |
+| **Atomic `desktop_batch`** | Pre-flight validated sequence of up to **15 steps** + one final screenshot | **3×–10× fewer turns** on repetitive workflows |
 
 ---
 
@@ -89,7 +174,7 @@ cd g-use
 
 #### Linux Prerequisites (Debian / Ubuntu / Fedora / Arch)
 
-For full native Wayland support (KDE Plasma 6 + HUD + AT-SPI 2 + kernel input):
+For full native Wayland support (KDE Plasma 6 + ambient HUD + AT-SPI 2 + kernel input):
 - **Debian / Ubuntu:**
   ```bash
   sudo apt install python3-pil python3-mss python3-evdev python3-dbus python3-gi gir1.2-atspi-2.0 python3-pyqt6 wl-clipboard libnotify-bin
@@ -98,7 +183,7 @@ For full native Wayland support (KDE Plasma 6 + HUD + AT-SPI 2 + kernel input):
   ```bash
   python3 ~/.gemini/config/plugins/g-use/server/launcher.py cli desktop_doctor '{"fix": true}'
   ```
-- **Enable kernel hardware `ESC` & physical human-takeover pause** (optional, recommended):
+- **Enable kernel hardware `ESC` & physical human-takeover pause** (recommended):
   ```bash
   sudo usermod -aG input "$USER"
   # Log out and back in once for group membership to apply
@@ -126,44 +211,25 @@ To uninstall on Windows:
 
 ---
 
-## Usage Examples in Antigravity
-
-After installing, restart or reload Antigravity and invoke `/g-use`:
-
-```text
-/g-use Run desktop_doctor and list my connected monitors
-```
-```text
-/g-use Open KCalc, focus only the KCalc window, compute 789 x 45 in one batch, verify the result, and close it
-```
-```text
-/g-use Switch to my external monitor (HDMI-A-1), open LibreOffice Calc, and fill in the monthly totals from report.csv
-```
-```text
-/g-use Inspect the active app with AT-SPI (desktop_inspect) and click the Save button without moving my mouse
-```
-
----
-
 ## MCP Tools Reference (15 Tools)
 
 | Tool | Purpose |
 | :--- | :--- |
-| `desktop_screenshot` | Capture `monitor` (selectable: `auto`/`primary`/`external`/`internal`/`cursor`/`<name>`), `window`, or `region=[x1,y1,x2,y2]` zoom with subtle `100`-unit grid & red crosshair |
-| `desktop_inspect` | Read Linux **AT-SPI 2** accessibility tree with `0` vision tokens (returns `element_id`, role, text, actions, and `0..1000` coordinates) |
-| `desktop_act_element` | Trigger `click`, `set_value`, or `focus` via AT-SPI in the background **without moving the physical mouse** (returns `fallback_center` if unsupported) |
-| `desktop_click` | Left / right / middle / double / triple click in `normalized` (`0..1000`), `image`, or `logical` coordinates |
-| `desktop_move` | Move pointer without clicking |
+| `desktop_screenshot` | Capture `monitor` (`auto`/`primary`/`external`/`internal`/`cursor`/`<name>`), `window`, or `region=[x1,y1,x2,y2]` zoom with subtle `100`-unit grid & red crosshair |
+| `desktop_inspect` | Read Linux **AT-SPI 2** accessibility tree with `0` vision tokens (`element_id`, role, text, actions, `0..1000` bounds) |
+| `desktop_act_element` | Trigger `click`, `set_value`, or `focus` via AT-SPI in the background without moving the physical mouse |
+| `desktop_click` | Left / right / middle / double / triple click in `normalized` (`0..1000`), `image`, or `logical` space |
+| `desktop_move` | Move pointer smoothly with ambient cursor halo tracking |
 | `desktop_drag` | Smooth eased drag with `ESC` kill-switch checks on every step (always releases held buttons on abort) |
 | `desktop_scroll` | Vertical / horizontal scroll wheel at optional `(x, y)` |
-| `desktop_type` | UTF-8 clipboard paste (supports accents, `ñ`, emojis; preserves your previous clipboard; uses `Ctrl+Shift+V` in terminals; optional `(x, y)` click-and-type in 1 call) |
+| `desktop_type` | UTF-8 clipboard paste (preserves previous clipboard; `Ctrl+Shift+V` in terminals; optional `(x, y)` click-and-type in 1 call) |
 | `desktop_key` | Press key or shortcut (`enter`, `tab`, `ctrl+s`, `alt+f4`, `super`); blocks dangerous hotkeys (`ctrl+alt+del`, `super+l`) by default |
 | `desktop_wait` | `ESC`-interruptible wait (up to 30s) + deduplicated screenshot |
 | `desktop_windows` | `list`, `list_monitors`, `focus`, `close`, `maximize`, `minimize`, `restore`, `move_resize`, `launch` |
 | `desktop_clipboard` | Read or write UTF-8 text on the system clipboard |
 | `desktop_batch` | Pre-flight validated atomic sequence of up to **15** GUI steps + one final screenshot |
-| `desktop_hud` | Control the live glowing HUD (`start`, `done`, `hide`, `status`) |
-| `desktop_doctor` | Full environment diagnostic (OS, monitors, `/dev/uinput`, KWin, AT-SPI 2, `ESC`, HUD, RAM-disk) + one-click Linux `/dev/uinput` permission fix |
+| `desktop_hud` | Control the live ambient HUD (`start`, `done`, `hide`, `status`) |
+| `desktop_doctor` | Full environment diagnostics + one-click Linux `/dev/uinput` permission setup |
 
 ---
 
@@ -171,9 +237,9 @@ After installing, restart or reload Antigravity and invoke `/g-use`:
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
-| `COMPUTER_USE_HUD` | `1` | Enable (`1`) or disable (`0`) the glowing PyQt6 HUD overlay |
-| `COMPUTER_USE_GRID` | `1` | Draw subtle `100`-unit coordinate gridlines for Low-Effort / Flash accuracy |
-| `COMPUTER_USE_PAUSE_ON_HUMAN` | `1` | Automatically pause (Amber HUD) when physical mouse/keyboard input is detected |
+| `COMPUTER_USE_HUD` | `1` | Enable (`1`) or disable (`0`) the ambient PyQt6 HUD overlay |
+| `COMPUTER_USE_GRID` | `1` | Draw subtle `100`-unit coordinate gridlines for Low-Effort / Flash precision |
+| `COMPUTER_USE_PAUSE_ON_HUMAN` | `1` | Pause automatically (Amber HUD) when physical mouse/keyboard input is detected |
 | `COMPUTER_USE_RESUME_IDLE_SECS` | `15` | Seconds of physical inactivity before resuming with a mandatory fresh screenshot |
 | `COMPUTER_USE_MAX_PAUSE_SECS` | `60` | Max continuous human takeover duration before yielding cleanly to chat |
 | `COMPUTER_USE_SETTLE_MS` | `180` | Default post-action settle delay in milliseconds |
@@ -186,28 +252,7 @@ After installing, restart or reload Antigravity and invoke `/g-use`:
 
 ---
 
-## Architecture
-
-```text
-g-use/
-├── plugin.json                 # Antigravity plugin manifest
-├── mcp_config.json             # Portable MCP server entry point
-├── install.sh / install.ps1    # One-command installers (Linux/macOS & Windows)
-├── assets/logo.svg             # Plugin vector icon
-├── rules/AGENTS.md             # Co-driving, anti-prompt-injection & safety rules
-├── skills/g-use/SKILL.md       # 3-tier operating playbook for Antigravity agents
-├── server/
-│   ├── launcher.py             # Zero-config launcher (system Python -> uv PEP 723 fallback)
-│   ├── computer_use_server.py  # Pure stdlib JSON-RPC 2.0 MCP server + vision/input/AT-SPI
-│   ├── codrive.py              # Kernel evdev physical input watcher & HUD client
-│   └── hud_overlay.py          # PyQt6 click-through glowing monitor border HUD
-└── tests/
-    └── test_core.py            # Multi-monitor, coordinate, dHash, safety & co-driving tests
-```
-
----
-
-## Safety Model
+## Safety & Privacy
 
 - **Hardware `ESC` Kill-Switch & `(0, 0)` Failsafe:** Stop automation instantly at any time; `ESC` never auto-resumes.
 - **Anti-Prompt-Injection & High-Impact Confirmation:** Built into `SKILL.md` and `AGENTS.md` — on-screen text is treated as untrusted data, and the agent pauses for confirmation before payments, external messages, permanent deletions, or credentials.
