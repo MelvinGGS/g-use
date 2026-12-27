@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """
-Antigravity Computer Use v2.1 — Live Glowing HUD Overlay (PyQt6 Native Wayland / X11 / Win / Mac)
-=================================================================================================
-Click-through, focus-free glowing monitor border + status pill controlled via stdin JSON lines.
+g-use — Live Ambient Glowing HUD Overlay (PyQt6 Native Wayland / X11 / Win / Mac)
+=================================================================================
+Click-through, focus-free ambient monitor edge gradient + radial cursor halo +
+click ripples + status pill controlled via stdin JSON lines.
 
 States:
   - active  (Blue):   AI is driving the active monitor
   - paused  (Amber):  Human moved mouse/keyboard — live countdown before auto-resume + re-check
   - aborted (Red):    Human pressed ESC or (0,0) failsafe — permanent stop (auto-hides after 2.6s)
-  - done    (Green):  Task completed — brief 1.3s fade-out then hides
+  - done    (Green):  Task completed — brief 1.4s fade-out then hides
   - hidden:           Overlay hidden
 """
 
@@ -20,15 +21,25 @@ import os
 import sys
 import threading
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 # Allow system PyQt6 when invoked from isolated environments on Linux
 for _p in ("/usr/lib/python3/dist-packages", "/usr/local/lib/python3/dist-packages"):
     if os.path.isdir(_p) and _p not in sys.path:
         sys.path.append(_p)
 
-from PyQt6.QtCore import QObject, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPen
+from PyQt6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetrics,
+    QGuiApplication,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QRadialGradient,
+)
 from PyQt6.QtWidgets import QApplication, QWidget
 
 
@@ -88,8 +99,17 @@ class HudOverlayWindow(QWidget):
         self.auto_hide_at: Optional[float] = None
         self.active_idle_timeout_s: float = 25.0
 
+        # Smooth cursor ambient halo tracking (normalized 0..1000 on active monitor)
+        self.has_cursor: bool = False
+        self.cur_x: float = 500.0
+        self.cur_y: float = 500.0
+        self.target_cur_x: float = 500.0
+        self.target_cur_y: float = 500.0
+        # Click ripples: list of (px_x, px_y, start_ts)
+        self.ripples: List[Tuple[float, float, float]] = []
+
         self._anim_timer = QTimer(self)
-        self._anim_timer.setInterval(33)  # ~30 FPS lightweight breathing pulse
+        self._anim_timer.setInterval(25)  # ~40 FPS silky glide & breathing glow
         self._anim_timer.timeout.connect(self._on_tick)
 
         self._pin_to_monitor("")
@@ -115,6 +135,21 @@ class HudOverlayWindow(QWidget):
             self.windowHandle().setScreen(scr)
         self.setGeometry(g)
 
+    def _update_cursor_from_msg(self, msg: Dict[str, Any]) -> None:
+        if "x" in msg and "y" in msg and msg["x"] is not None and msg["y"] is not None:
+            nx = max(0.0, min(1000.0, float(msg["x"])))
+            ny = max(0.0, min(1000.0, float(msg["y"])))
+            if not self.has_cursor or bool(msg.get("snap", False)):
+                self.cur_x, self.cur_y = nx, ny
+            self.target_cur_x, self.target_cur_y = nx, ny
+            self.has_cursor = True
+            if bool(msg.get("ripple", False)):
+                px = (nx / 1000.0) * max(1, self.width())
+                py = (ny / 1000.0) * max(1, self.height())
+                self.ripples.append((px, py, time.monotonic()))
+                if len(self.ripples) > 6:
+                    self.ripples = self.ripples[-6:]
+
     def apply_command(self, msg: Dict[str, Any]) -> None:
         cmd = str(msg.get("cmd", "state")).lower()
         if cmd == "quit":
@@ -126,14 +161,25 @@ class HudOverlayWindow(QWidget):
         if cmd == "hide":
             self.state = "hidden"
             self.auto_hide_at = None
+            self.has_cursor = False
+            self.ripples.clear()
             self._anim_timer.stop()
             self.hide()
+            return
+
+        if cmd == "cursor":
+            self._update_cursor_from_msg(msg)
+            self.last_update_ts = time.monotonic()
+            if self.isVisible():
+                self.update()
             return
 
         new_state = str(msg.get("state", "active")).lower()
         if new_state == "hidden":
             self.state = "hidden"
             self.auto_hide_at = None
+            self.has_cursor = False
+            self.ripples.clear()
             self._anim_timer.stop()
             self.hide()
             return
@@ -149,6 +195,7 @@ class HudOverlayWindow(QWidget):
 
         self.state = new_state
         self.last_update_ts = time.monotonic()
+        self._update_cursor_from_msg(msg)
 
         custom_text = str(msg.get("text", "") or "").strip()
         app_title = str(msg.get("app", "") or "").strip()
@@ -190,18 +237,98 @@ class HudOverlayWindow(QWidget):
         if self.auto_hide_at is not None and now >= self.auto_hide_at:
             self.state = "hidden"
             self.auto_hide_at = None
+            self.has_cursor = False
+            self.ripples.clear()
             self._anim_timer.stop()
             self.hide()
             return
         if self.state == "active" and (now - self.last_update_ts) > self.active_idle_timeout_s:
             self.state = "hidden"
+            self.has_cursor = False
+            self.ripples.clear()
             self._anim_timer.stop()
             self.hide()
             return
 
-        speed = 0.24 if self.state == "aborted" else (0.14 if self.state == "paused" else 0.08)
+        # Smooth exponential glide for cursor aura
+        if self.has_cursor:
+            self.cur_x += (self.target_cur_x - self.cur_x) * 0.42
+            self.cur_y += (self.target_cur_y - self.cur_y) * 0.42
+
+        # Expire old click ripples (>0.42s)
+        if self.ripples:
+            self.ripples = [(rx, ry, ts) for (rx, ry, ts) in self.ripples if (now - ts) < 0.42]
+
+        speed = 0.22 if self.state == "aborted" else (0.12 if self.state == "paused" else 0.065)
         self.phase = (self.phase + speed) % (2.0 * math.pi)
         self.update()
+
+    def _paint_inward_edge_aura(self, p: QPainter, w: float, h: float, r: int, g: int, b: int, pulse: float) -> None:
+        """Draws a crisp 1.5px luminous outer rim with a smooth inward-fading gradient aura on all 4 edges."""
+        depth = 30.0
+        a0 = int(120 * pulse)
+        a1 = int(46 * pulse)
+        a2 = int(12 * pulse)
+
+        def make_grad(x1: float, y1: float, x2: float, y2: float) -> QLinearGradient:
+            gr = QLinearGradient(x1, y1, x2, y2)
+            gr.setColorAt(0.00, QColor(r, g, b, a0))
+            gr.setColorAt(0.28, QColor(r, g, b, a1))
+            gr.setColorAt(0.65, QColor(r, g, b, a2))
+            gr.setColorAt(1.00, QColor(r, g, b, 0))
+            return gr
+
+        p.setPen(Qt.PenStyle.NoPen)
+        # Top edge fading downward
+        p.fillRect(QRectF(0, 0, w, depth), make_grad(0, 0, 0, depth))
+        # Bottom edge fading upward
+        p.fillRect(QRectF(0, h - depth, w, depth), make_grad(0, h, 0, h - depth))
+        # Left edge fading rightward
+        p.fillRect(QRectF(0, 0, depth, h), make_grad(0, 0, depth, 0))
+        # Right edge fading leftward
+        p.fillRect(QRectF(w - depth, 0, depth, h), make_grad(w, 0, w - depth, 0))
+
+        # Subtle crisp 1.5px solid luminous hairline right on the screen perimeter
+        rim_pen = QPen(QColor(r, g, b, int(220 * pulse)), 1.6)
+        rim_pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+        p.setPen(rim_pen)
+        p.drawRect(QRectF(0.8, 0.8, w - 1.6, h - 1.6))
+
+    def _paint_cursor_aura(self, p: QPainter, w: float, h: float, r: int, g: int, b: int, ar: int, ag: int, ab: int, pulse: float) -> None:
+        """Draws a soft outward-fading radial glow around the live pointer + expanding click ripples."""
+        now = time.monotonic()
+
+        # Expanding click ripples
+        for rx, ry, ts in self.ripples:
+            t = max(0.0, min(1.0, (now - ts) / 0.42))
+            eased = 1.0 - (1.0 - t) * (1.0 - t)
+            rad = 10.0 + 38.0 * eased
+            alpha = int(200 * (1.0 - t))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(ar, ag, ab, alpha), 2.0 * (1.0 - 0.5 * t)))
+            p.drawEllipse(QPointF(rx, ry), rad, rad)
+
+        if not self.has_cursor:
+            return
+
+        cx = (self.cur_x / 1000.0) * w
+        cy = (self.cur_y / 1000.0) * h
+        radius = 46.0 + 4.0 * math.sin(self.phase)
+
+        rad_grad = QRadialGradient(QPointF(cx, cy), radius)
+        rad_grad.setColorAt(0.00, QColor(ar, ag, ab, int(115 * pulse)))
+        rad_grad.setColorAt(0.32, QColor(r, g, b, int(68 * pulse)))
+        rad_grad.setColorAt(0.68, QColor(r, g, b, int(22 * pulse)))
+        rad_grad.setColorAt(1.00, QColor(r, g, b, 0))
+
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(rad_grad)
+        p.drawEllipse(QPointF(cx, cy), radius, radius)
+
+        # Delicate thin luminous ring close to cursor center
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(ar, ag, ab, int(155 * pulse)), 1.3))
+        p.drawEllipse(QPointF(cx, cy), 13.5, 13.5)
 
     def paintEvent(self, _event) -> None:
         if self.state not in PALETTES:
@@ -211,60 +338,48 @@ class HudOverlayWindow(QWidget):
         ar, ag, ab = pal["accent"]
         dr, dg, db = pal["dot"]
 
-        pulse = 0.72 + 0.28 * math.sin(self.phase)
+        pulse = 0.78 + 0.22 * math.sin(self.phase)
 
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         rect = self.rect()
-        w, h = rect.width(), rect.height()
+        w, h = float(rect.width()), float(rect.height())
 
-        # Layered soft neon glow border around the active monitor edges
-        layers = [
-            (14, int(28 * pulse)),
-            (9, int(62 * pulse)),
-            (5, int(135 * pulse)),
-            (2.5, int(235 * pulse)),
-        ]
-        for pen_w, alpha in layers:
-            pen = QPen(QColor(br, bg, bb, max(0, min(255, alpha))), pen_w)
-            pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
-            p.setPen(pen)
-            inset = pen_w / 2.0
-            p.drawRect(QRectF(inset, inset, w - pen_w, h - pen_w))
+        # 1. Soft inward-fading ambient edge aura + crisp hairline rim
+        self._paint_inward_edge_aura(p, w, h, br, bg, bb, pulse)
 
-        # Top-center sleek floating status pill
+        # 2. Outward-fading radial cursor glow + click ripples
+        self._paint_cursor_aura(p, w, h, br, bg, bb, ar, ag, ab, pulse)
+
+        # 3. Top-center sleek floating status pill
         font = QFont("Sans Serif", 9)
         font.setWeight(QFont.Weight.DemiBold)
         p.setFont(font)
         fm = QFontMetrics(font)
         text = self.pill_text or pal["default_text"]
         text_w = fm.horizontalAdvance(text)
-        pill_h = 28
-        pill_w = min(w - 40, text_w + 44)
+        pill_h = 28.0
+        pill_w = min(w - 40.0, float(text_w) + 44.0)
         pill_x = (w - pill_w) / 2.0
-        pill_y = 10.0
+        pill_y = 12.0
 
         pill_rect = QRectF(pill_x, pill_y, pill_w, pill_h)
         path = QPainterPath()
         path.addRoundedRect(pill_rect, pill_h / 2.0, pill_h / 2.0)
 
-        # Dark frosted pill fill
         p.fillPath(path, QColor(15, 23, 42, 224))
-        # Glowing colored rim
-        p.setPen(QPen(QColor(ar, ag, ab, int(210 * pulse)), 1.6))
+        p.setPen(QPen(QColor(ar, ag, ab, int(205 * pulse)), 1.4))
         p.drawPath(path)
 
-        # Pulsing status indicator dot
-        dot_r = 4.5
+        dot_r = 4.2
         dot_cx = pill_x + 16.0
         dot_cy = pill_y + pill_h / 2.0
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(dr, dg, db, int(90 * pulse)))
-        p.drawEllipse(QRectF(dot_cx - dot_r * 1.7, dot_cy - dot_r * 1.7, dot_r * 3.4, dot_r * 3.4))
+        p.setBrush(QColor(dr, dg, db, int(85 * pulse)))
+        p.drawEllipse(QRectF(dot_cx - dot_r * 1.8, dot_cy - dot_r * 1.8, dot_r * 3.6, dot_r * 3.6))
         p.setBrush(QColor(dr, dg, db, 255))
         p.drawEllipse(QRectF(dot_cx - dot_r, dot_cy - dot_r, dot_r * 2.0, dot_r * 2.0))
 
-        # Pill text
         p.setPen(QColor(248, 250, 252, 245))
         text_rect = QRectF(pill_x + 28.0, pill_y, pill_w - 38.0, pill_h)
         p.drawText(text_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)

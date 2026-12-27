@@ -1906,7 +1906,15 @@ class DesktopController:
     def _use_uinput(self) -> bool:
         return self.os_name == "Linux" and (self.session_type == "wayland" or self.uinput.is_writable())
 
-    def _move_logical(self, lx: float, ly: float, vp: CaptureViewport) -> None:
+    def _hud_track_logical(self, lx: float, ly: float, ripple: bool = False) -> None:
+        layout = self.detect_layout()
+        mon = self.resolve_monitor(layout)
+        mx = ((lx - mon.x) / max(1, mon.w)) * 1000.0
+        my = ((ly - mon.y) / max(1, mon.h)) * 1000.0
+        self.hud.update_cursor(mx, my, ripple=ripple)
+
+    def _move_logical(self, lx: float, ly: float, vp: CaptureViewport, ripple: bool = False) -> None:
+        self._hud_track_logical(lx, ly, ripple=ripple)
         if self._use_uinput():
             gnx, gny = vp.logical_to_uinput_global_norm(lx, ly)
             self.uinput.move_global_norm(gnx, gny)
@@ -1966,13 +1974,14 @@ class DesktopController:
             nx, ny = vp.logical_to_norm(lx, ly)
             self.last_intentionally_zero = (nx <= FAILSAFE_THRESHOLD_NORM and ny <= FAILSAFE_THRESHOLD_NORM)
             self.last_action_logical = (lx, ly)
-            self._move_logical(lx, ly, vp)
+            self._move_logical(lx, ly, vp, ripple=True)
             time.sleep(0.03)
         else:
             st = self.get_raw_state()
             lx, ly = float(st["cursor_x"]), float(st["cursor_y"])
             nx, ny = vp.logical_to_norm(lx, ly)
             self.last_action_logical = (lx, ly)
+            self._hud_track_logical(lx, ly, ripple=True)
 
         if self._use_uinput():
             self.uinput.click_button(button=button, count=count)
@@ -2134,7 +2143,7 @@ class DesktopController:
         if x is not None and y is not None:
             lx, ly = vp.to_logical(x, y, coord_mode)
             self.last_action_logical = (lx, ly)
-            self._move_logical(lx, ly, vp)
+            self._move_logical(lx, ly, vp, ripple=True)
             if self._use_uinput():
                 self.uinput.click_button("left", 1)
             else:

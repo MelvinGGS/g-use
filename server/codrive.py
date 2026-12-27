@@ -124,6 +124,10 @@ class HudClient:
     def set_done(self, monitor: str = "") -> None:
         self.send({"cmd": "state", "state": "done", "monitor": monitor or self._current_monitor, "duration": 1.4})
 
+    def update_cursor(self, x: float, y: float, ripple: bool = False, snap: bool = False) -> None:
+        if self._proc is not None and self._proc.poll() is None:
+            self.send({"cmd": "cursor", "x": round(x, 1), "y": round(y, 1), "ripple": ripple, "snap": snap})
+
     def hide(self) -> None:
         if self._proc is not None and self._proc.poll() is None:
             self.send({"cmd": "hide"})
