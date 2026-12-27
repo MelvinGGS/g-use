@@ -24,7 +24,15 @@
 
 ## Quick Start
 
-### Linux & macOS
+### Install with an AI Agent (Recommended)
+
+Paste this prompt into Google Antigravity (or any coding agent) — it will inspect your OS, display server, compositor, and permissions, install only what your machine needs, adapt the config, and verify live capture automatically using [`AGENT_SETUP.md`](AGENT_SETUP.md):
+
+```text
+Clone https://github.com/MelvinGGS/g-use.git, read AGENT_SETUP.md, inspect my system to check compatibility, install and adapt everything needed for my OS and display setup, and verify it with desktop_doctor before finishing.
+```
+
+### Manual Install · Linux & macOS
 
 ```bash
 git clone https://github.com/MelvinGGS/g-use.git
@@ -40,7 +48,7 @@ python3 ~/.gemini/config/plugins/g-use/server/launcher.py cli desktop_doctor '{"
 sudo usermod -aG input "$USER"   # log out & back in once for kernel ESC / mouse takeover
 ```
 
-### Windows
+### Manual Install · Windows
 
 ```powershell
 git clone https://github.com/MelvinGGS/g-use.git
