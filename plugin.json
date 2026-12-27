@@ -2,7 +2,7 @@
   "name": "g-use",
   "displayName": "g-use (Desktop Control)",
   "version": "2.2.0",
-  "description": "Linux-first desktop automation for Google Antigravity — native Wayland & X11 (+ Windows/macOS) with an ambient co-driving HUD and zero external API keys.",
+  "description": "Let Google Antigravity see and operate any desktop app — fast, local, and built Linux-first.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Run desktop_doctor to verify g-use diagnostics, HUD, and connected monitors",
