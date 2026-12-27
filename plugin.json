@@ -1,0 +1,12 @@
+{
+  "name": "g-use",
+  "displayName": "g-use (Desktop Control)",
+  "version": "2.2.0",
+  "description": "Linux-first, cross-platform Computer Use engine for Google Antigravity: live click-through glowing HUD (blue/amber/red/green), kernel human-takeover co-driving, RAM-disk parallel capture, subtle 100-unit Low-Effort coordinate grid, dynamic multi-monitor & window/region zoom, 64-bit deduplication, and Linux AT-SPI 2 background actions.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Run desktop_doctor to verify g-use diagnostics, HUD, and connected monitors",
+    "Open the system calculator, compute 789 x 45 in a single desktop_batch, and finish with desktop_hud done",
+    "Take a screenshot of my active monitor and list my open windows"
+  ]
+}

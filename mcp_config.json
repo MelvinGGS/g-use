@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "desktop": {
+      "command": "python3",
+      "args": [
+        "server/launcher.py"
+      ]
+    }
+  }
+}
