@@ -100,6 +100,28 @@ class TestDHashAndSafety(unittest.TestCase):
         with self.assertRaises(codrive.HumanPauseResumedError):
             tm.check_and_wait_if_paused()
 
+    def test_doctor_returns_environment_and_recommendations(self) -> None:
+        cfg = cus.ServerConfig(hud_enabled=False, pause_on_human_input=False)
+        ctrl = cus.DesktopController(cfg)
+        report = ctrl.doctor(fix=False)
+        self.assertIn("ready_tier", report)
+        self.assertIn(report["ready_tier"], ("full", "degraded", "blocked"))
+        self.assertIn("environment", report)
+        self.assertIn("package_manager", report["environment"])
+        self.assertIn("compositor", report["environment"])
+        self.assertIn("checks", report)
+        self.assertIn("capture_backend_ready", report["checks"])
+        self.assertIn("input_backend_ready", report["checks"])
+        self.assertIsInstance(report["recommendations"], list)
+        self.assertEqual(
+            cus.DesktopController._pkg_install_cmd("apt", ["grim", "wl-clipboard"]),
+            "sudo apt update && sudo apt install -y grim wl-clipboard",
+        )
+        self.assertEqual(
+            cus.DesktopController._pkg_install_cmd("pacman", ["grim"]),
+            "sudo pacman -S --needed grim",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

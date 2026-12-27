@@ -2375,14 +2375,121 @@ class DesktopController:
         return {"ok": True, "action": "batch", "n": executed, "val": vmeta}, img_pair
 
     # --- System Doctor ---
+    @staticmethod
+    def _detect_linux_distro() -> Tuple[str, str]:
+        """Return (distro_id, pretty_name) from /etc/os-release."""
+        distro_id = "linux"
+        pretty = platform.platform()
+        try:
+            text = Path("/etc/os-release").read_text(encoding="utf-8", errors="ignore")
+            kv: Dict[str, str] = {}
+            for line in text.splitlines():
+                if "=" in line and not line.lstrip().startswith("#"):
+                    k, v = line.split("=", 1)
+                    kv[k.strip()] = v.strip().strip('"').strip("'")
+            distro_id = kv.get("ID", "linux").lower()
+            pretty = kv.get("PRETTY_NAME", pretty)
+        except Exception:
+            pass
+        return distro_id, pretty
+
+    def _detect_environment(self) -> Dict[str, Any]:
+        if self.os_name == "Linux":
+            distro_id, pretty = self._detect_linux_distro()
+            if shutil.which("apt-get") or shutil.which("apt"):
+                pkg_mgr = "apt"
+            elif shutil.which("dnf"):
+                pkg_mgr = "dnf"
+            elif shutil.which("pacman"):
+                pkg_mgr = "pacman"
+            elif shutil.which("zypper"):
+                pkg_mgr = "zypper"
+            else:
+                pkg_mgr = "unknown"
+
+            de = self.desktop_env.lower()
+            if self.session_type == "wayland":
+                if "kde" in de or "plasma" in de or KWinHelper.is_available():
+                    compositor = "kwin_wayland"
+                elif "gnome" in de or "ubuntu" in de:
+                    compositor = "gnome_wayland"
+                elif any(k in de for k in ("hyprland", "sway", "wlroots", "river", "niri", "wayfire")) or os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") or os.environ.get("SWAYSOCK"):
+                    compositor = "wlroots"
+                else:
+                    compositor = "wayland_other"
+            elif self.session_type == "x11":
+                compositor = "x11"
+            else:
+                compositor = self.session_type or "unknown"
+        elif self.os_name == "Darwin":
+            distro_id, pretty = "macos", f"macOS {platform.mac_ver()[0]}"
+            pkg_mgr = "brew" if shutil.which("brew") else "pip"
+            compositor = "quartz_macos"
+        elif self.os_name == "Windows":
+            distro_id, pretty = "windows", f"Windows {platform.release()}"
+            pkg_mgr = "winget" if shutil.which("winget") else "pip"
+            compositor = "dwm_windows"
+        else:
+            distro_id, pretty = self.os_name.lower(), platform.platform()
+            pkg_mgr = "unknown"
+            compositor = "unknown"
+
+        return {
+            "distro_id": distro_id,
+            "distro": pretty,
+            "package_manager": pkg_mgr,
+            "compositor": compositor,
+            "python": platform.python_version(),
+            "uv_available": bool(shutil.which("uv")),
+        }
+
+    @staticmethod
+    def _pkg_install_cmd(pkg_mgr: str, pkgs: List[str]) -> str:
+        clean = [p for p in pkgs if p]
+        if not clean:
+            return ""
+        joined = " ".join(clean)
+        if pkg_mgr == "apt":
+            return f"sudo apt update && sudo apt install -y {joined}"
+        if pkg_mgr == "dnf":
+            return f"sudo dnf install -y {joined}"
+        if pkg_mgr == "pacman":
+            return f"sudo pacman -S --needed {joined}"
+        if pkg_mgr == "zypper":
+            return f"sudo zypper install -y {joined}"
+        if pkg_mgr == "brew":
+            return f"brew install {joined}"
+        return f"pip install {joined}"
+
     def doctor(self, fix: bool = False) -> Dict[str, Any]:
+        import importlib.util
+
         uinput_ok = UInputDriver.is_writable()
         kwin_ok = KWinHelper.is_available()
         atspi_ok = AtSpiInspector.is_available()
         esc_kbds = len(self.safety._get_evdev_keyboards()) if self.os_name == "Linux" else (1 if self.os_name == "Windows" else 0)
         spectacle_ok = bool(shutil.which("spectacle"))
+        grim_ok = bool(shutil.which("grim"))
+        gnome_shot_ok = bool(shutil.which("gnome-screenshot"))
         klipper_ok = bool(shutil.which("qdbus6"))
         wlcopy_ok = bool(shutil.which("wl-copy"))
+        x11_win_ok = bool(shutil.which("wmctrl") or shutil.which("xdotool"))
+        x11_clip_ok = bool(shutil.which("xclip") or shutil.which("xsel"))
+        pyqt6_ok = importlib.util.find_spec("PyQt6") is not None
+        evdev_ok = importlib.util.find_spec("evdev") is not None
+        mss_ok = importlib.util.find_spec("mss") is not None
+        pyautogui_ok = importlib.util.find_spec("pyautogui") is not None
+        hud_script_ok = bool((Path(__file__).resolve().parent / "hud_overlay.py").exists())
+
+        input_group_ok: Optional[bool] = None
+        if self.os_name == "Linux":
+            try:
+                import grp
+                user_gids = set(os.getgroups())
+                input_gid = grp.getgrnam("input").gr_gid
+                input_group_ok = input_gid in user_gids
+            except Exception:
+                input_group_ok = False
 
         fixed_actions = []
         if fix and self.os_name == "Linux" and not uinput_ok and shutil.which("pkexec"):
@@ -2396,28 +2503,189 @@ class DesktopController:
             uinput_ok = UInputDriver.is_writable()
             fixed_actions.append({"step": "pkexec_uinput", "rc": r.returncode, "uinput_writable": uinput_ok})
 
+        env_info = self._detect_environment()
+        pkg_mgr = env_info["package_manager"]
+        compositor = env_info["compositor"]
+
+        # Determine backend readiness
+        if self.os_name == "Linux":
+            if self.session_type == "wayland":
+                capture_ready = spectacle_ok or grim_ok or gnome_shot_ok
+                input_ready = uinput_ok and evdev_ok
+            else:
+                capture_ready = mss_ok or spectacle_ok or gnome_shot_ok
+                input_ready = (uinput_ok and evdev_ok) or pyautogui_ok
+        elif self.os_name == "Darwin":
+            capture_ready = bool(shutil.which("screencapture")) or mss_ok
+            input_ready = pyautogui_ok
+        else:
+            capture_ready = mss_ok
+            input_ready = pyautogui_ok
+
+        # Build actionable, OS/distro-aware recommendations for AI agents & users
+        recommendations: List[Dict[str, str]] = []
+        if self.os_name == "Linux":
+            missing_req_pkgs: List[str] = []
+            missing_opt_pkgs: List[str] = []
+
+            pkg_map = {
+                "apt": {
+                    "evdev": "python3-evdev", "mss": "python3-mss", "pyqt6": "python3-pyqt6",
+                    "atspi": "python3-gi gir1.2-atspi-2.0", "wlcopy": "wl-clipboard",
+                    "spectacle": "spectacle", "grim": "grim", "gnome_shot": "gnome-screenshot",
+                    "x11_win": "wmctrl xdotool", "x11_clip": "xclip",
+                },
+                "dnf": {
+                    "evdev": "python3-evdev", "mss": "python3-mss", "pyqt6": "python3-pyqt6",
+                    "atspi": "python3-gobject at-spi2-core", "wlcopy": "wl-clipboard",
+                    "spectacle": "spectacle", "grim": "grim", "gnome_shot": "gnome-screenshot",
+                    "x11_win": "wmctrl xdotool", "x11_clip": "xclip",
+                },
+                "pacman": {
+                    "evdev": "python-evdev", "mss": "python-mss", "pyqt6": "python-pyqt6",
+                    "atspi": "python-gobject at-spi2-core", "wlcopy": "wl-clipboard",
+                    "spectacle": "spectacle", "grim": "grim", "gnome_shot": "gnome-screenshot",
+                    "x11_win": "wmctrl xdotool", "x11_clip": "xclip",
+                },
+                "zypper": {
+                    "evdev": "python3-evdev", "mss": "python3-mss", "pyqt6": "python3-qt6",
+                    "atspi": "python3-gobject typelib-1_0-Atspi-2_0", "wlcopy": "wl-clipboard",
+                    "spectacle": "spectacle", "grim": "grim", "gnome_shot": "gnome-screenshot",
+                    "x11_win": "wmctrl xdotool", "x11_clip": "xclip",
+                },
+            }
+            pm = pkg_map.get(pkg_mgr, {})
+
+            if not evdev_ok and (self.session_type == "wayland" or not pyautogui_ok):
+                missing_req_pkgs.append(pm.get("evdev", "evdev"))
+            if not capture_ready:
+                if self.session_type == "wayland":
+                    if compositor == "kwin_wayland":
+                        missing_req_pkgs.append(pm.get("spectacle", "spectacle"))
+                    elif compositor == "gnome_wayland":
+                        missing_req_pkgs.append(pm.get("gnome_shot", "gnome-screenshot"))
+                    else:
+                        missing_req_pkgs.append(pm.get("grim", "grim"))
+                elif not mss_ok:
+                    missing_req_pkgs.append(pm.get("mss", "mss"))
+
+            if self.session_type == "wayland" and not (wlcopy_ok or klipper_ok):
+                missing_opt_pkgs.append(pm.get("wlcopy", "wl-clipboard"))
+            if self.session_type == "x11":
+                if not x11_win_ok:
+                    missing_opt_pkgs.append(pm.get("x11_win", "wmctrl"))
+                if not x11_clip_ok:
+                    missing_opt_pkgs.append(pm.get("x11_clip", "xclip"))
+            if not atspi_ok:
+                missing_opt_pkgs.append(pm.get("atspi", ""))
+            if self.cfg.hud_enabled and not pyqt6_ok:
+                missing_opt_pkgs.append(pm.get("pyqt6", "PyQt6"))
+
+            if missing_req_pkgs:
+                recommendations.append({
+                    "severity": "required",
+                    "issue": "Missing core Linux capture/input packages",
+                    "command": self._pkg_install_cmd(pkg_mgr, missing_req_pkgs),
+                    "note": "Required for native input and screenshots on this session.",
+                })
+            if not uinput_ok:
+                recommendations.append({
+                    "severity": "required" if self.session_type == "wayland" else "recommended",
+                    "issue": "/dev/uinput is not writable",
+                    "command": "python3 ~/.gemini/config/plugins/g-use/server/launcher.py cli desktop_doctor '{\"fix\": true}'",
+                    "note": "Creates /etc/udev/rules.d/99-antigravity-uinput.rules and unlocks /dev/uinput.",
+                })
+            if missing_opt_pkgs:
+                recommendations.append({
+                    "severity": "recommended",
+                    "issue": "Optional packages missing (HUD, AT-SPI 2, clipboard, or window tools)",
+                    "command": self._pkg_install_cmd(pkg_mgr, missing_opt_pkgs),
+                    "note": "If PyQt6 cannot be installed, set COMPUTER_USE_HUD=0 in mcp_config.json env.",
+                })
+            if input_group_ok is False and not self.takeover.is_available:
+                recommendations.append({
+                    "severity": "recommended",
+                    "issue": "User is not in the 'input' group (hardware ESC & physical mouse pause disabled)",
+                    "command": 'sudo usermod -aG input "$USER"',
+                    "note": "Log out and back in once after adding the group.",
+                })
+            if compositor in ("gnome_wayland", "wlroots"):
+                recommendations.append({
+                    "severity": "info",
+                    "issue": f"Non-KDE Wayland compositor ({compositor})",
+                    "command": "",
+                    "note": "Window focus/geometry queries are limited by Wayland security outside KDE KWin; prefer scope='monitor' and app launch/shortcuts.",
+                })
+        elif self.os_name == "Darwin":
+            if not input_ready:
+                recommendations.append({
+                    "severity": "required",
+                    "issue": "pyautogui is not installed",
+                    "command": "pip3 install pillow mss pyautogui pyperclip PyQt6",
+                    "note": "Or install uv (https://docs.astral.sh/uv/) for automatic PEP 723 dependency resolution.",
+                })
+            recommendations.append({
+                "severity": "info",
+                "issue": "macOS privacy permissions required",
+                "command": "",
+                "note": "Grant Screen Recording and Accessibility permissions to Antigravity / Terminal in System Settings -> Privacy & Security.",
+            })
+        elif self.os_name == "Windows":
+            if not input_ready or not capture_ready:
+                recommendations.append({
+                    "severity": "required",
+                    "issue": "Core Python GUI packages missing",
+                    "command": "pip install pillow mss pyautogui pyperclip PyQt6",
+                    "note": "Or install uv (https://docs.astral.sh/uv/) so launcher.py resolves dependencies automatically.",
+                })
+            if self.cfg.hud_enabled and not pyqt6_ok:
+                recommendations.append({
+                    "severity": "recommended",
+                    "issue": "PyQt6 not installed (ambient HUD disabled)",
+                    "command": "pip install PyQt6",
+                    "note": "Or set COMPUTER_USE_HUD=0 in mcp_config.json env.",
+                })
+
+        has_required = any(r["severity"] == "required" for r in recommendations)
+        has_recommended = any(r["severity"] == "recommended" for r in recommendations)
+        ready_tier = "blocked" if (not capture_ready or not input_ready or has_required) else ("degraded" if has_recommended else "full")
+
         layout = self.detect_layout(force_refresh=True)
         selected = self.resolve_monitor(layout)
         return {
-            "ok": uinput_ok if self.os_name == "Linux" else True,
+            "ok": capture_ready and input_ready,
+            "ready_tier": ready_tier,
             "version": VERSION,
             "os": self.os_name,
             "session_type": self.session_type,
             "desktop_env": self.desktop_env,
+            "environment": env_info,
             "selected_monitor": selected.name,
             "monitors": [m.to_dict() for m in layout.monitors],
             "checks": {
+                "capture_backend_ready": capture_ready,
+                "input_backend_ready": input_ready,
                 "uinput_writable": uinput_ok,
+                "evdev_available": evdev_ok,
+                "mss_available": mss_ok,
+                "pyautogui_available": pyautogui_ok,
                 "kwin_dbus_scripting": kwin_ok,
                 "atspi_semantic_control": atspi_ok,
                 "hardware_esc_killswitch": esc_kbds > 0,
                 "physical_human_watcher": self.takeover.is_available,
-                "hud_overlay_available": bool((Path(__file__).resolve().parent / "hud_overlay.py").exists()),
+                "input_group_member": input_group_ok,
+                "pyqt6_available": pyqt6_ok,
+                "hud_overlay_available": hud_script_ok and pyqt6_ok,
                 "ramdisk_capture": RAW_CAP_PATH.startswith("/dev/shm"),
                 "spectacle_capture": spectacle_ok,
+                "grim_capture": grim_ok,
+                "gnome_screenshot_capture": gnome_shot_ok,
                 "klipper_clipboard": klipper_ok,
                 "wl_copy_clipboard": wlcopy_ok,
+                "x11_window_tools": x11_win_ok,
+                "x11_clipboard": x11_clip_ok,
             },
+            "recommendations": recommendations,
             "codrive": {
                 "hud": self.hud.status(),
                 "takeover": self.takeover.status(),
