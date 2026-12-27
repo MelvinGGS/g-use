@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import atexit
 import json
+import os
 import platform
 import select
 import shutil
@@ -91,7 +92,45 @@ class HudClient:
             self._proc = None
             return False
 
+    def _pin_kwin_above(self) -> None:
+        if platform.system() != "Linux" or "KDE" not in os.environ.get("XDG_CURRENT_DESKTOP", "").upper():
+            return
+        try:
+            import dbus
+            import dbus.mainloop.glib
+
+            dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+            bus = dbus.SessionBus()
+            scripting = bus.get_object("org.kde.KWin", "/Scripting")
+            js_path = f"/tmp/agy_hud_pin_{os.getpid()}.js"
+            js = (
+                'var wins = workspace.windowList();'
+                'for (var i = 0; i < wins.length; i++) {'
+                '  var w = wins[i];'
+                '  if (String(w.caption || "").indexOf("AntigravityComputerUseHUD") !== -1) {'
+                '    w.keepAbove = true; w.skipTaskbar = true; w.skipPager = true; w.skipSwitcher = true;'
+                '  }'
+                '}'
+            )
+            with open(js_path, "w", encoding="utf-8") as f:
+                f.write(js)
+            pname = f"agy_hud_pin_{os.getpid()}"
+            try:
+                scripting.unloadScript(pname, dbus_interface="org.kde.kwin.Scripting")
+            except Exception:
+                pass
+            sid = scripting.loadScript(js_path, pname, dbus_interface="org.kde.kwin.Scripting", signature="ss")
+            bus.get_object("org.kde.KWin", f"/Scripting/Script{sid}").run(dbus_interface="org.kde.kwin.Script")
+            try:
+                scripting.unloadScript(pname, dbus_interface="org.kde.kwin.Scripting")
+                os.remove(js_path)
+            except Exception:
+                pass
+        except Exception:
+            pass
+
     def send(self, payload: Dict[str, Any]) -> bool:
+        was_hidden = (self._current_state == "hidden")
         with self._lock:
             if not self._ensure_started():
                 return False
@@ -107,10 +146,13 @@ class HudClient:
                     self._current_monitor = str(payload["monitor"])
                 if "app" in payload:
                     self._current_app = str(payload["app"] or "")
-                return True
+                should_pin = was_hidden and self._current_state not in ("hidden",)
             except Exception:
                 self._proc = None
                 return False
+        if should_pin:
+            threading.Timer(0.18, self._pin_kwin_above).start()
+        return True
 
     def set_active(self, monitor: str = "", app: str = "", idle_hide: float = 25.0) -> None:
         self.send({"cmd": "state", "state": "active", "monitor": monitor or self._current_monitor, "app": app, "idle_hide": idle_hide})

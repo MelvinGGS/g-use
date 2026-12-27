@@ -85,7 +85,7 @@ class HudOverlayWindow(QWidget):
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.WindowTransparentForInput
             | Qt.WindowType.WindowDoesNotAcceptFocus
-            | Qt.WindowType.ToolTip
+            | Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -125,12 +125,16 @@ class HudOverlayWindow(QWidget):
                     return scr
         return QGuiApplication.primaryScreen() or screens[0]
 
-    def _pin_to_monitor(self, monitor_name: str) -> None:
+    def _pin_to_monitor(self, monitor_name: str, avail_only: bool = False) -> None:
         scr = self._find_screen(monitor_name)
         if scr is None:
             return
+        changed = (scr.name() != self.target_monitor)
         self.target_monitor = scr.name()
-        g = scr.geometry()
+        g = scr.availableGeometry() if avail_only else scr.geometry()
+        if changed and self.isVisible():
+            self.hide()
+        self.winId()
         if self.windowHandle() is not None:
             self.windowHandle().setScreen(scr)
         self.setGeometry(g)
@@ -188,10 +192,11 @@ class HudOverlayWindow(QWidget):
             new_state = "active"
 
         mon = str(msg.get("monitor", "") or "")
+        avail_only = bool(msg.get("avail", False))
         if mon and mon != self.target_monitor:
-            self._pin_to_monitor(mon)
-        elif not self.isVisible():
-            self._pin_to_monitor(mon or self.target_monitor)
+            self._pin_to_monitor(mon, avail_only=avail_only)
+        elif not self.isVisible() or avail_only:
+            self._pin_to_monitor(mon or self.target_monitor, avail_only=avail_only)
 
         self.state = new_state
         self.last_update_ts = time.monotonic()
@@ -222,12 +227,15 @@ class HudOverlayWindow(QWidget):
             self.auto_hide_at = None
 
         if not self.isVisible():
-            self.show()
-            if self.windowHandle() is not None:
-                scr = self._find_screen(mon or self.target_monitor)
-                if scr is not None:
-                    self.windowHandle().setScreen(scr)
-                    self.setGeometry(scr.geometry())
+            scr = self._find_screen(mon or self.target_monitor)
+            self.winId()
+            if scr is not None and self.windowHandle() is not None:
+                self.windowHandle().setScreen(scr)
+                self.setGeometry(scr.availableGeometry() if avail_only else scr.geometry())
+            if avail_only:
+                self.show()
+            else:
+                self.showFullScreen()
         if not self._anim_timer.isActive():
             self._anim_timer.start()
         self.update()
